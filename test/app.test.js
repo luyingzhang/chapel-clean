@@ -89,6 +89,31 @@ describe('打掃忍者 API', () => {
     assert.equal((await c.post(`/api/claims/${r.data.claim_id}/report`, undefined, { form: bad })).status, 400);
   });
 
+  test('「我是誰」會記在伺服器 session，清掉 localStorage 也能帶出名字；不提供額外權限', async () => {
+    const c = t.client();
+    const boot = (await c.get('/api/bootstrap')).data;
+    const m = findMember(boot, '組員13');
+    assert.equal((await c.get('/api/me')).data.remembered, null);
+    const r = await c.post('/api/me/identity', { member_id: m.id });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await c.get('/api/me')).data.remembered, { id: m.id, name: '組員13' });
+    // 同一個 cookie 的另一個連線（模擬重開瀏覽器）
+    const c2 = t.client(); c2.setCookie(c.getCookie());
+    assert.equal((await c2.get('/api/me')).data.remembered.name, '組員13');
+    // 記住名字不等於登入：沒帶 member_id 仍需選名字
+    const area = boot.areas.find(a => a.claims.length === 0);
+    assert.equal((await c.post('/api/claims', { area_id: area.id })).status, 400);
+    assert.equal((await c.get('/api/me')).data.member, null);
+    // 清除
+    await c.post('/api/me/identity', { member_id: null });
+    assert.equal((await c.get('/api/me')).data.remembered, null);
+    assert.equal((await c.post('/api/me/identity', { member_id: 99999 })).status, 404);
+    // 已綁定 Google 的成員不能用這種方式記住
+    t.db.prepare("UPDATE members SET google_sub = 'g-13' WHERE id = ?").run(m.id);
+    assert.equal((await c.post('/api/me/identity', { member_id: m.id })).status, 403);
+    t.db.prepare('UPDATE members SET google_sub = NULL WHERE id = ?').run(m.id);
+  });
+
   test('完成後改回未完成會扣回點數與稱號', async () => {
     const c = t.client();
     const boot = (await c.get('/api/bootstrap')).data;

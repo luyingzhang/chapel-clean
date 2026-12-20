@@ -6,18 +6,46 @@
   const QUICK_NOTES = ['垃圾已經集中放在儲藏室', '衛生紙快用完了', '洗手乳需要補充', '我晚點到，先幫我留著', '這區今天有活動，已經很乾淨'];
 
   // ---------- 身分 ----------
-  const myId = () => (S.me && S.me.member ? S.me.member.id : Number(localStorage.getItem('cc.member')) || null);
+  const myId = () => {
+    if (S.me && S.me.member) return S.me.member.id;
+    return Number(localStorage.getItem('cc.member')) || (S.me && S.me.remembered ? S.me.remembered.id : null);
+  };
+  // 目前記住的（未登入）身分；已綁定 Google 的成員必須登入，不算
+  const rememberedName = () => { const id = myId(); const m = id && memberById(id); return m && (loggedIn() || !m.linked) ? m.name : null; };
   const memberById = id => S.boot.members.find(m => m.id === id);
   const loggedIn = () => !!(S.me && S.me.member);
 
-  function rememberMember(id) { if (id) localStorage.setItem('cc.member', String(id)); else localStorage.removeItem('cc.member'); }
+  function rememberMember(id) {
+    try { if (id) localStorage.setItem('cc.member', String(id)); else localStorage.removeItem('cc.member'); } catch { /* 無痕模式可能無法寫入 */ }
+    if (S.me) S.me.remembered = id && memberById(id) ? { id, name: memberById(id).name } : null;
+    if (!loggedIn()) api('POST', '/api/me/identity', { member_id: id || null }).catch(() => {});
+  }
+  // 讓瀏覽器與伺服器記住的身分一致（任一邊被清掉都能補回）
+  function syncIdentity() {
+    if (loggedIn()) return;
+    let local = null; try { local = Number(localStorage.getItem('cc.member')) || null; } catch { /* 忽略 */ }
+    const server = S.me.remembered ? S.me.remembered.id : null;
+    if (local && !memberById(local)) { rememberMember(null); return; }
+    if (local && local !== server) api('POST', '/api/me/identity', { member_id: local }).then(r => { S.me.remembered = r.remembered; }).catch(() => {});
+    else if (!local && server) { try { localStorage.setItem('cc.member', String(server)); } catch { /* 忽略 */ } }
+  }
+  // 「以 ○○ 的名字…」提示列，附切換按鈕
+  function asWhoHtml(verb) {
+    if (loggedIn()) return `<div class="aswho">${icon('user', 'sm')}以 <b>${esc(S.me.member.name)}</b>（Google 登入）${esc(verb)}</div>`;
+    const n = rememberedName();
+    return n ? `<div class="aswho">${icon('user', 'sm')}以 <b>${esc(n)}</b> 的名字${esc(verb)}<button class="btn sm line" data-switch type="button">不是我</button></div>`
+      : `<div class="aswho muted">${icon('user', 'sm')}第一次使用：按下後選你的名字，之後就不用再選</div>`;
+  }
+  function bindSwitch(root, after) {
+    root.querySelectorAll('[data-switch]').forEach(b => b.onclick = () => openPicker('換成正確的名字後，之後都會用這個名字。', () => { renderWho(); after && after(); }));
+  }
 
   // 需要成員身分時呼叫：已登入直接回傳；未登入則跳出選名字
   function pickMember(reason) {
     return new Promise(resolve => {
       if (loggedIn()) return resolve(S.me.member.id);
       const remembered = myId();
-      if (remembered && memberById(remembered) && !memberById(remembered).linked) return resolve(remembered);
+      if (remembered && rememberedName()) return resolve(remembered);
       openPicker(reason, resolve);
     });
   }
@@ -62,6 +90,7 @@
   async function refresh() {
     const [boot, me] = await Promise.all([api('GET', '/api/bootstrap'), api('GET', '/api/me')]);
     S.boot = boot; S.me = me;
+    syncIdentity();
     const p = boot.period;
     document.getElementById('topSub').textContent = `截止 ${p.deadline_short}${p.days_left >= 0 ? `・剩 ${p.days_left} 天` : '・已過截止日'}`;
     renderWho();
@@ -194,7 +223,8 @@
         ${mine.status !== 'done' ? `<button class="btn line block" style="margin-top:8px" id="release">放棄認領</button>` : ''}`;
     } else {
       const full = a.claims.length >= a.capacity;
-      action = `<button class="btn ${full ? 'line' : 'acc'} block" id="claim">${icon('broom')}${full ? '已額滿，我也想加入協助' : '我來認領這一區'}</button>`;
+      const n = loggedIn() ? S.me.member.name : rememberedName();
+      action = `${asWhoHtml('認領')}<button class="btn ${full ? 'line' : 'acc'} block" id="claim">${icon('broom')}${full ? `已額滿，${n ? `${esc(n)} ` : '我'}也想加入協助` : n ? `${esc(n)} 認領這一區` : '我來認領這一區'}</button>`;
     }
     const areaMsgs = msgs.length ? msgs.slice(0, 5).map(msgHtml).join('') : '<p class="muted small">還沒有留言</p>';
     sheet(`<div class="head"><div class="icn" style="color:var(--pri)">${icon(a.icon, 'lg')}</div><h2>${esc(a.name)}</h2><button class="x" data-close>${icon('close')}</button></div>
@@ -209,6 +239,7 @@
       const steps = el.querySelector('#steps');
       if (steps) steps.querySelectorAll('button').forEach(b => b.onclick = () => { progress = Number(b.dataset.v); steps.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
       el.querySelectorAll('[data-q]').forEach(c => c.onclick = () => { el.querySelector('#note').value = c.dataset.q; });
+      bindSwitch(el, () => openArea(a.id));
       const claim = el.querySelector('#claim');
       if (claim) claim.onclick = () => doClaim(a);
       const rep = el.querySelector('#report');
@@ -307,7 +338,8 @@
       <div class="chips" id="vis"><button class="chip on" data-v="public">公開</button><button class="chip" data-v="private">${icon('lock', 'sm')}私訊某人</button><button class="chip" data-v="leaders">${icon('lock', 'sm')}只給組長</button></div>
       <select id="to" class="hidden"><option value="">選擇私訊對象</option>${ms.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
       ${loggedIn() ? '' : '<p class="small muted">私訊與「只給組長」需要用 Google 登入。</p>'}
-      <button class="btn block" style="margin-top:10px" id="send">送出</button></div>
+      <div style="margin-top:10px">${asWhoHtml('留言')}</div>
+      <button class="btn block" style="margin-top:6px" id="send">送出</button></div>
       <div class="card"><h2>最新留言</h2><div id="list">${msgs.length ? msgs.map(msgHtml).join('') : `<div class="empty"><img src="/img/logo.svg" alt=""><p>還沒有留言，來當第一個吧</p></div>`}</div></div>`);
     let kind = 'note', vis = 'public';
     document.querySelectorAll('#kind .chip').forEach(c => c.onclick = () => { kind = c.dataset.k; document.querySelectorAll('#kind .chip').forEach(x => x.classList.toggle('on', x === c)); document.getElementById('meetBox').classList.toggle('hidden', kind !== 'meetup'); });
@@ -323,6 +355,7 @@
         toast('已送出'); showUnlocks(r.unlocked); viewBoard();
       } catch (e) { toast(e.message, true); }
     };
+    bindSwitch(document.getElementById('view'), viewBoard);
     bindMsgActions(document.getElementById('list'), viewBoard);
   }
 

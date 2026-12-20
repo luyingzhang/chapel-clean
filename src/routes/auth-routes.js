@@ -68,9 +68,29 @@ module.exports = function authRoutes(app, ctx) {
     req.session.destroy(() => { res.clearCookie('cc.sid'); res.json({ ok: true }); });
   });
 
+  // 未登入者「我是誰」的選擇：除了瀏覽器 localStorage，也存在 session cookie（LINE 內建瀏覽器、iOS 常清掉 localStorage）
+  // 這只是方便帶出名字，不提供任何額外權限；已綁定 Google 的成員不能用這種方式記住
+  function rememberedMember(req) {
+    const id = req.session && req.session.anonMemberId;
+    if (!id || req.who.member) return null;
+    const m = db.prepare('SELECT id, name, google_sub FROM members WHERE id = ? AND active = 1').get(id);
+    return m && !m.google_sub ? { id: m.id, name: m.name } : null;
+  }
+
+  app.post('/api/me/identity', (req, res) => {
+    if (req.who.member) return res.json({ ok: true, remembered: null });
+    if (!req.body.member_id) { if (req.session) delete req.session.anonMemberId; return res.json({ ok: true, remembered: null }); }
+    const m = db.prepare('SELECT * FROM members WHERE id = ? AND active = 1').get(Number(req.body.member_id));
+    if (!m) return res.status(404).json({ error: '找不到這位成員' });
+    if (m.google_sub) return res.status(403).json({ error: `${m.name} 已綁定 Google 帳號，請先登入` });
+    req.session.anonMemberId = m.id;
+    res.json({ ok: true, remembered: { id: m.id, name: m.name } });
+  });
+
   app.get('/api/me', (req, res) => {
     const w = req.who;
     res.json({
+      remembered: rememberedMember(req),
       member: w.member ? publicMember(db, w.member, true) : null,
       localAdmin: w.localAdmin, isAdmin: w.isAdmin, isSuper: w.isSuper, canAnnounce: w.canAnnounce,
       pendingGoogle: w.pendingGoogle ? { email: w.pendingGoogle.email, name: w.pendingGoogle.name } : null,
