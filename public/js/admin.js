@@ -141,7 +141,7 @@
     const [st, mem, ob] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/members'), api('GET', '/api/admin/outbox')]);
     const active = mem.filter(m => m.active);
     view(`<div class="card"><h2>${icon('mail')}提醒信範本</h2>
-      <p class="small muted">可用的替換欄位：{name} 姓名、{period} 期別、{deadline} 截止日（短）、{deadline_full} 截止日（完整）、{my_areas} 個人認領狀況、{open_areas} 未認領區域、{link} 網址、{supply_note} 物資說明。到期日請在「到期日」分頁修改。</p>
+      <p class="small muted">可用的替換欄位：{site_name} 平台名稱、{name} 姓名、{period} 期別、{deadline} 截止日（短）、{deadline_full} 截止日（完整）、{my_areas} 個人認領狀況、{open_areas} 未認領區域、{link} 網址、{supply_note} 物資說明。到期日請在「到期日」分頁修改。</p>
       <label class="f">主旨</label><input type="text" id="rs" value="${esc(st.reminder_subject)}">
       <label class="f">內文</label><textarea id="rb" style="min-height:260px">${esc(st.reminder_body)}</textarea>
       <div class="row wrap" style="margin-top:10px"><button class="btn" id="save">儲存範本</button><button class="btn ghost" id="ai">${icon('sparkle', 'sm')}AI 幫我改寫</button></div></div>
@@ -280,7 +280,10 @@
       ${ME && ME.me.localAdmin ? `<div class="card"><h2>${icon('lock')}修改本機管理密碼</h2><input type="password" id="op" placeholder="舊密碼" autocomplete="current-password"><input type="password" id="np" placeholder="新密碼（至少 8 字元）" style="margin-top:8px" autocomplete="new-password"><button class="btn" id="cpw" style="margin-top:8px">修改密碼</button></div>` : ''}`);
     document.querySelectorAll('[data-k]').forEach(i => i.onchange = async () => {
       const v = i.type === 'checkbox' ? (i.checked ? '1' : '0') : i.value;
-      try { await api('PUT', '/api/admin/settings', { [i.dataset.k]: v }); toast('已儲存'); } catch (e) { toast(e.message, true); }
+      try {
+        await api('PUT', '/api/admin/settings', { [i.dataset.k]: v }); toast('已儲存');
+        if (i.dataset.k === 'site_name') { $('#siteName').textContent = v.trim(); document.title = `${v.trim()} 管理後台`; }
+      } catch (e) { toast(e.message, true); }
     });
     const c = $('#cpw'); if (c) c.onclick = async () => { try { await api('PUT', '/api/admin/password', { old_password: $('#op').value, new_password: $('#np').value }); toast('密碼已修改'); } catch (e) { toast(e.message, true); } };
   }

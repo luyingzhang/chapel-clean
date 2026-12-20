@@ -233,6 +233,7 @@ module.exports = function adminRoutes(app, ctx) {
       if (['ai_daily_budget_usd', 'usd_twd_rate'].includes(k)) { const n = parseFloat(val); if (!(n >= 0)) throw new HttpError(400, `${k} 必須是數字`); val = String(n); }
       if (['ai_member_daily_limit', 'reminder_days_before', 'early_bird_days'].includes(k)) val = String(Math.max(0, parseInt(val, 10) || 0));
       if (['ai_enabled', 'reminder_auto_enabled'].includes(k)) val = val === '1' || val === 'true' ? '1' : '0';
+      if (k === 'site_name') { val = val.replace(/[\r\n]/g, '').slice(0, 30); if (!val) throw new HttpError(400, '平台名稱不能空白'); }
       setSetting(k, val); changed[k] = k.startsWith('reminder_b') ? '(內容)' : val;
     }
     ctx.audit(req, 'settings_update', changed);
@@ -258,7 +259,7 @@ module.exports = function adminRoutes(app, ctx) {
     const w = req.who;
     const { text } = await ctx.ai.complete({
       feature: 'reminder_draft', memberId: w.member ? w.member.id : null, actor: w.member ? w.member.name : `admin:${w.localAdmin}`, maxTokens: 1500,
-      system: '你替教會打掃小組平台「打掃忍者」撰寫提醒信範本。用繁體中文，不使用 emoji 或表情符號。必須保留這些佔位符（原樣輸出大括號）：{name} {period} {deadline_full} {my_areas} {open_areas} {link} {supply_note}。第一行輸出主旨（可含 {deadline}），第二行留空，之後是內文。總長 250 字內。',
+      system: `你替教會打掃小組平台「${getSetting('site_name')}」撰寫提醒信範本。用繁體中文，不使用 emoji 或表情符號。提到平台名稱時一律寫成佔位符 {site_name}。必須保留這些佔位符（原樣輸出大括號）：{site_name} {name} {period} {deadline_full} {my_areas} {open_areas} {link} {supply_note}。第一行輸出主旨（以【{site_name}】開頭，可含 {deadline}），第二行留空，之後是內文，最後一行署名 {site_name} 敬上。總長 250 字內。`,
       prompt: `請用「${tone}」的語氣，寫一封提醒大家在本週六前完成打掃的信。`,
     });
     const t = text.replace(/\p{Extended_Pictographic}/gu, '');
@@ -312,7 +313,7 @@ module.exports = function adminRoutes(app, ctx) {
     let sent = 0, failed = 0;
     for (const r of rows) {
       try {
-        await sendMail({ to: r.to_email, subject: r.subject, text: r.body });
+        await sendMail({ to: r.to_email, subject: r.subject, text: r.body, fromName: getSetting('site_name') });
         db.prepare("UPDATE email_outbox SET status = 'sent', sent_at = datetime('now'), error = NULL WHERE id = ?").run(r.id); sent++;
       } catch (e) {
         db.prepare("UPDATE email_outbox SET status = 'failed', error = ? WHERE id = ?").run(String(e.message).slice(0, 200), r.id); failed++;

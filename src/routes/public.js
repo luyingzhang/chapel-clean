@@ -159,7 +159,7 @@ module.exports = function publicRoutes(app, ctx) {
     const member = db.prepare('SELECT * FROM members WHERE id = ?').get(claim.member_id);
     const { text } = await ctx.ai.complete({
       feature: 'cheer', memberId: member.id, actor: member.name, maxTokens: 600,
-      system: '你是教會打掃小組「打掃忍者」平台的吉祥物忍者。用繁體中文、溫暖幽默的語氣，寫 2 句以內（60 字內）的感謝與鼓勵。不使用 emoji、不使用表情符號、不提宗教以外的敏感話題。',
+      system: `你是教會打掃小組平台「${getSetting('site_name')}」的吉祥物忍者。用繁體中文、溫暖幽默的語氣，寫 2 句以內（60 字內）的感謝與鼓勵。不使用 emoji、不使用表情符號、不提宗教以外的敏感話題。`,
       prompt: `${member.name} 剛完成了「${area.name}」的打掃（${area.description.slice(0, 80)}）。請給他一句忍者風格的感謝。`,
     });
     const cheer = text.replace(/\p{Extended_Pictographic}/gu, '').slice(0, 200);
@@ -331,7 +331,7 @@ module.exports = function publicRoutes(app, ctx) {
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//chapel-clean//ZH-TW', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
       `UID:period-${p.id}@chapel-clean.pgninja.com`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${next}`,
-      `SUMMARY:打掃忍者：${p.title} 截止`, `DESCRIPTION:記得完成認領的打掃區域並回報 ${ctx.baseUrl}`, `URL:${ctx.baseUrl}`,
+      `SUMMARY:${String(ctx.getSetting('site_name')).replace(/[\r\n,;\\]/g, ' ')}：${p.title} 截止`, `DESCRIPTION:記得完成認領的打掃區域並回報 ${ctx.baseUrl}`, `URL:${ctx.baseUrl}`,
       'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', 'DESCRIPTION:明天是打掃截止日', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
     res.set('Content-Type', 'text/calendar; charset=utf-8').set('Content-Disposition', `attachment; filename="chapel-clean-${p.deadline}.ics"`).send(ics);
   });
@@ -352,6 +352,6 @@ function shareText(ctx) {
   const by = Object.fromEntries(counts.map(c => [c.area_id, c]));
   const open = areas.filter(a => !by[a.id] || by[a.id].n < a.capacity).map(a => `・${a.name}${by[a.id] ? `（還差 ${a.capacity - by[a.id].n} 人）` : ''}`);
   const done = areas.filter(a => by[a.id] && by[a.id].d > 0).length;
-  return [`【淡水教堂】${p.title}`, `截止：${fullDate(p.deadline)}`, `進度：${done}/${areas.length} 區已完成`, '',
+  return [`【${ctx.getSetting('site_name')}】${p.title}`, `截止：${fullDate(p.deadline)}`, `進度：${done}/${areas.length} 區已完成`, '',
     open.length ? `還沒有人認領：\n${open.join('\n')}` : '所有區域都有人認領了，感謝大家！', '', `認領與回報：${ctx.baseUrl}`].join('\n');
 }

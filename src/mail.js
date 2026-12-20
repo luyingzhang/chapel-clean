@@ -34,7 +34,7 @@ function sendingEnabled(env = process.env) {
 }
 
 let transporter = null;
-async function sendMail({ to, subject, text }) {
+async function sendMail({ to, subject, text, fromName }) {
   if (!sendingEnabled()) throw new Error('寄信功能未啟用（需設定 SMTP_USER、SMTP_PASS 與 EMAIL_SEND_ENABLED=true）');
   if (!transporter) {
     const nodemailer = require('nodemailer');
@@ -45,7 +45,8 @@ async function sendMail({ to, subject, text }) {
       auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
     });
   }
-  const from = process.env.SMTP_FROM || `打掃忍者 <${process.env.SMTP_USER}>`;
+  const name = String(fromName || '').replace(/["<>\r\n]/g, '').trim();
+  const from = process.env.SMTP_FROM || (name ? `"${name}" <${process.env.SMTP_USER}>` : process.env.SMTP_USER);
   return transporter.sendMail({ from, to, subject, text });
 }
 

@@ -176,7 +176,7 @@ function seedMembers() {
 const DEFAULT_SETTINGS = {
   site_name: '打掃忍者',
   supply_note: '若缺少清潔物資，可到 3F 最後一個房間領取。',
-  reminder_subject: '【打掃忍者】提醒：請在 {deadline} 前完成本週打掃',
+  reminder_subject: '【{site_name}】提醒：請在 {deadline} 前完成本週打掃',
   reminder_body: [
     '{name} 平安：',
     '',
@@ -191,7 +191,7 @@ const DEFAULT_SETTINGS = {
     '{supply_note}',
     '完成後記得回報，可以拿到獎勵點數、解鎖搞笑稱號喔！',
     '',
-    '打掃忍者 敬上',
+    '{site_name} 敬上',
   ].join('\n'),
   reminder_auto_enabled: '0',
   reminder_days_before: '2',
@@ -219,6 +219,14 @@ function tx(db, fn) {
 function seed(db) {
   const ins = db.prepare('INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) ins.run(k, v);
+  // 一次性遷移：提醒信中寫死的平台名稱改為 {site_name}，之後跟著「平台名稱」設定變動
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'migr_brand_v1'").get()) {
+    const get = k => (db.prepare('SELECT value FROM settings WHERE key = ?').get(k) || {}).value || '';
+    const put = db.prepare('UPDATE settings SET value = ? WHERE key = ?');
+    put.run(get('reminder_subject').replace(/【打掃忍者】|【淡水教堂】/g, '【{site_name}】'), 'reminder_subject');
+    put.run(get('reminder_body').replace(/^(打掃忍者|淡水教堂) 敬上$/m, '{site_name} 敬上'), 'reminder_body');
+    db.prepare("INSERT INTO settings(key, value) VALUES ('migr_brand_v1', '1')").run();
+  }
 
   if (!db.prepare('SELECT 1 FROM admin_accounts LIMIT 1').get()) {
     const user = process.env.ADMIN_USERNAME || 'admin';

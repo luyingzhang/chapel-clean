@@ -78,15 +78,33 @@ function createApp(opts = {}) {
 
   app.get('/healthz', (req, res) => {
     db.prepare('SELECT 1').get();
-    res.json({ ok: true, name: '打掃忍者', time: new Date().toISOString() });
+    res.json({ ok: true, name: getSetting('site_name'), time: new Date().toISOString() });
   });
 
   require('./routes/auth-routes')(app, ctx);
   require('./routes/public')(app, ctx);
   require('./routes/admin')(app, ctx);
 
+  // 頁面標題、左上角名稱、主畫面名稱都使用後台「平台名稱」設定
+  const pubDir = path.join(__dirname, '..', 'public');
+  const tpl = { index: fs.readFileSync(path.join(pubDir, 'index.html'), 'utf8'), admin: fs.readFileSync(path.join(pubDir, 'admin.html'), 'utf8') };
+  const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const sendPage = name => (req, res) => {
+    res.set('Cache-Control', 'no-cache').type('html').send(tpl[name].replaceAll('{{SITE_NAME}}', escHtml(getSetting('site_name') || '')));
+  };
+  app.get(['/', '/index.html'], sendPage('index'));
+  app.get(['/admin', '/admin.html'], sendPage('admin'));
+  app.get('/manifest.json', (req, res) => {
+    const name = getSetting('site_name') || '';
+    res.set('Cache-Control', 'no-cache').type('application/manifest+json').send(JSON.stringify({
+      name, short_name: name, description: '認領清潔區域、回報打掃進度', start_url: '/', display: 'standalone',
+      background_color: '#f5f7f6', theme_color: '#1d4a42', lang: 'zh-Hant-TW',
+      icons: [{ src: '/img/logo.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+    }));
+  });
+
   app.use('/uploads', express.static(uploadDir, { maxAge: '7d', fallthrough: false }));
-  app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h', extensions: ['html'] }));
+  app.use(express.static(pubDir, { maxAge: '1h', index: false }));
   app.use('/api', (req, res) => res.status(404).json({ error: '找不到這個 API' }));
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
     const status = err.status || err.statusCode || 500;

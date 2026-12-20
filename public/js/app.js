@@ -442,7 +442,7 @@
       <a class="btn line sm" href="/api/period.ics">${icon('calendar', 'sm')}截止日加入行事曆</a>
       <button class="btn line sm" id="share2">${icon('share', 'sm')}複製進度到 LINE</button>
       <button class="btn line sm" id="install">${icon('home', 'sm')}加到手機主畫面</button></div></div>
-      <div class="footer">打掃忍者・<a href="/admin.html">管理後台</a></div>`;
+      <div class="footer">${esc(S.boot.site_name)}・<a href="/admin.html">管理後台</a></div>`;
   }
   function bindExtras() {
     const s = document.getElementById('share2'); if (s) s.onclick = async () => copyText((await api('GET', '/api/share-text')).text);

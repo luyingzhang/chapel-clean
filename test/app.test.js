@@ -388,7 +388,32 @@ describe('打掃忍者 API', () => {
     assert.match(ics.data, /BEGIN:VCALENDAR/);
     assert.match(ics.data, /DTSTART;VALUE=DATE:\d{8}/);
     const s = (await c.get('/api/share-text')).data.text;
-    assert.match(s, /^【淡水教堂】第四組打掃/);
+    assert.match(s, /^【打掃忍者】第四組打掃/, '預設平台名稱');
+  });
+
+  test('「平台名稱」套用到頁面標題、左上角、主畫面名稱、LINE 訊息、提醒信、行事曆', async () => {
+    const a = await adminClient();
+    assert.equal((await a.put('/api/admin/settings', { site_name: '  ' })).status, 400);
+    assert.equal((await a.put('/api/admin/settings', { site_name: '淡水教堂' })).status, 200);
+    const home = (await a.get('/')).data;
+    assert.match(home, /<title>淡水教堂<\/title>/);
+    assert.match(home, /<h1 id="siteName">淡水教堂<\/h1>/);
+    assert.match(home, /apple-mobile-web-app-title" content="淡水教堂"/);
+    assert.ok(!/打掃忍者|\{\{SITE_NAME\}\}/.test(home));
+    assert.match((await a.get('/admin.html')).data, /<title>淡水教堂 管理後台<\/title>/);
+    const mf = (await a.get('/manifest.json')).data;
+    const mfj = typeof mf === 'string' ? JSON.parse(mf) : mf;
+    assert.equal(mfj.name, '淡水教堂'); assert.equal(mfj.short_name, '淡水教堂');
+    assert.match((await a.get('/api/share-text')).data.text, /^【淡水教堂】第四組打掃/);
+    const pv = (await a.get('/api/admin/reminders/preview')).data;
+    assert.match(pv.subject, /^【淡水教堂】提醒/);
+    assert.match(pv.body, /淡水教堂 敬上$/);
+    assert.match((await a.get('/api/period.ics')).data, /SUMMARY:淡水教堂：/);
+    assert.equal((await a.get('/healthz')).data.name, '淡水教堂');
+    // 名稱中的 HTML 會被跳脫
+    await a.put('/api/admin/settings', { site_name: '<b>x</b>' });
+    assert.match((await a.get('/')).data, /<title>&lt;b&gt;x&lt;\/b&gt;<\/title>/);
+    await a.put('/api/admin/settings', { site_name: '打掃忍者' });
   });
 
   test('稽核紀錄有寫入', async () => {

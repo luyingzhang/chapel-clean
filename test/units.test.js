@@ -35,3 +35,25 @@ test('密碼雜湊', () => {
   assert.ok(verifyPassword('some-pass-1', h));
   assert.ok(!verifyPassword('x', h));
 });
+
+test('既有資料庫遷移：提醒信寫死的名稱改為 {site_name}，只執行一次', () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const os = require('os'); const path = require('path'); const fs = require('fs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-mig-'));
+  const f = path.join(dir, 'x.db');
+  const raw = new DatabaseSync(f);
+  raw.exec("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT); INSERT INTO settings VALUES ('reminder_subject','【打掃忍者】提醒：請在 {deadline} 前完成'),('reminder_body','嗨\n\n打掃忍者 敬上'),('site_name','淡水教堂');");
+  raw.close();
+  process.env.ADMIN_PASSWORD = 'x-pass-123';
+  const { openDb } = require('../src/db');
+  const db = openDb(f);
+  const get = k => db.prepare('SELECT value FROM settings WHERE key = ?').get(k).value;
+  assert.equal(get('reminder_subject'), '【{site_name}】提醒：請在 {deadline} 前完成');
+  assert.equal(get('reminder_body'), '嗨\n\n{site_name} 敬上');
+  assert.equal(get('site_name'), '淡水教堂');
+  db.prepare("UPDATE settings SET value = '【打掃忍者】自訂' WHERE key = 'reminder_subject'").run();
+  db.close();
+  const db2 = openDb(f);
+  assert.equal(db2.prepare("SELECT value FROM settings WHERE key = 'reminder_subject'").get().value, '【打掃忍者】自訂', '遷移只做一次');
+  db2.close(); fs.rmSync(dir, { recursive: true, force: true });
+});

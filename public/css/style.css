@@ -27,7 +27,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .top { position: sticky; top: 0; z-index: 20; background: var(--pri-d); color: #fff; padding: 10px 14px calc(10px); padding-top: calc(10px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 .top .logo { width: 36px; height: 36px; border-radius: 10px; }
 .top h1 { font-size: 18px; margin: 0; letter-spacing: 1px; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
-.top h1 .h1sub { font-size: 12px; font-weight: 500; letter-spacing: 0; background: rgba(255,255,255,.16); border-radius: 6px; padding: 1px 6px; }
 .top .sub { font-size: 12px; opacity: .85; }
 .top .who { margin-left: auto; display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.12); border: 0; color: #fff; padding: 6px 10px; border-radius: 999px; cursor: pointer; font-size: 13px; max-width: 46vw; }
 .top .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
