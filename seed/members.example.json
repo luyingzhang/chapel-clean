@@ -1,0 +1,22 @@
+[
+ {
+  "name": "測試組長",
+  "role": "leader"
+ },
+ {
+  "name": "測試副組長",
+  "role": "vice_leader"
+ },
+ {
+  "name": "組員01",
+  "role": "member"
+ },
+ {
+  "name": "組員02",
+  "role": "member"
+ },
+ {
+  "name": "組員03",
+  "role": "member"
+ }
+]
