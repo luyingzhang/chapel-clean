@@ -388,7 +388,7 @@ describe('打掃忍者 API', () => {
     assert.match(ics.data, /BEGIN:VCALENDAR/);
     assert.match(ics.data, /DTSTART;VALUE=DATE:\d{8}/);
     const s = (await c.get('/api/share-text')).data.text;
-    assert.match(s, /打掃忍者/);
+    assert.match(s, /^【淡水教堂】第四組打掃/);
   });
 
   test('稽核紀錄有寫入', async () => {

@@ -352,6 +352,6 @@ function shareText(ctx) {
   const by = Object.fromEntries(counts.map(c => [c.area_id, c]));
   const open = areas.filter(a => !by[a.id] || by[a.id].n < a.capacity).map(a => `・${a.name}${by[a.id] ? `（還差 ${a.capacity - by[a.id].n} 人）` : ''}`);
   const done = areas.filter(a => by[a.id] && by[a.id].d > 0).length;
-  return [`【打掃忍者】${p.title}`, `截止：${fullDate(p.deadline)}`, `進度：${done}/${areas.length} 區已完成`, '',
+  return [`【淡水教堂】${p.title}`, `截止：${fullDate(p.deadline)}`, `進度：${done}/${areas.length} 區已完成`, '',
     open.length ? `還沒有人認領：\n${open.join('\n')}` : '所有區域都有人認領了，感謝大家！', '', `認領與回報：${ctx.baseUrl}`].join('\n');
 }
