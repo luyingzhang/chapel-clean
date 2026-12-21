@@ -2,6 +2,8 @@
 const { googleConfig, googleAuthUrl, googleExchange, linkGoogleProfile, newState } = require('../auth');
 const { verifyPassword, hashPassword, clean } = require('../security');
 const { publicMember } = require('./helpers');
+const { tx } = require('../db');
+const { evaluateMember } = require('../points');
 
 module.exports = function authRoutes(app, ctx) {
   const { db } = ctx;
@@ -62,6 +64,44 @@ module.exports = function authRoutes(app, ctx) {
     req.who = { member: { id: memberId, name: '' } };
     ctx.audit(req, 'google_link', { member_id: memberId, email: prof.email });
     res.json({ ok: true, member_id: memberId });
+  });
+
+  // 已登入但系統另外建了一個新成員（例如 Google 名稱和名單上的中文名不同）：
+  // 改綁定到名單上尚未綁定的成員，並把原本這個帳號的紀錄一起併過去
+  app.post('/api/me/relink', (req, res) => {
+    const me = req.who.member;
+    if (!me) return res.status(401).json({ error: '請先用 Google 登入' });
+    const t = db.prepare('SELECT * FROM members WHERE id = ? AND active = 1').get(Number(req.body.member_id));
+    if (!t) return res.status(404).json({ error: '找不到這位成員' });
+    if (t.id === me.id) return res.json({ ok: true, member_id: me.id });
+    if (t.google_sub) return res.status(409).json({ error: `${t.name} 已綁定其他 Google 帳號，請聯絡管理者` });
+    if (t.email && me.email && t.email.toLowerCase() !== me.email.toLowerCase()) return res.status(409).json({ error: `${t.name} 登記的 Email 與你的 Google 帳號不同，請聯絡管理者` });
+    const keepEvery = (sql, ...a) => db.prepare(sql).run(...a);
+    tx(db, () => {
+      // 同一期同一區兩邊都認領時保留名單成員那筆
+      const dup = db.prepare('SELECT c.id FROM claims c WHERE c.member_id = ? AND EXISTS (SELECT 1 FROM claims d WHERE d.member_id = ? AND d.period_id = c.period_id AND d.area_id = c.area_id)').all(me.id, t.id);
+      for (const d of dup) { keepEvery('DELETE FROM point_ledger WHERE claim_id = ?', d.id); keepEvery('DELETE FROM claims WHERE id = ?', d.id); }
+      keepEvery('UPDATE claims SET member_id = ? WHERE member_id = ?', t.id, me.id);
+      keepEvery("DELETE FROM point_ledger WHERE member_id = ? AND reason LIKE 'achievement:%'", me.id);
+      keepEvery('UPDATE point_ledger SET member_id = ? WHERE member_id = ?', t.id, me.id);
+      keepEvery('DELETE FROM achievements WHERE member_id = ?', me.id);
+      keepEvery('UPDATE messages SET author_id = ?, author_name = ? WHERE author_id = ?', t.id, t.name, me.id);
+      keepEvery('UPDATE messages SET recipient_id = ? WHERE recipient_id = ?', t.id, me.id);
+      keepEvery('INSERT OR IGNORE INTO meetup_joins(message_id, member_id, created_at) SELECT message_id, ?, created_at FROM meetup_joins WHERE member_id = ?', t.id, me.id);
+      keepEvery('DELETE FROM meetup_joins WHERE member_id = ?', me.id);
+      keepEvery('UPDATE announcements SET author_id = ?, author_name = ? WHERE author_id = ?', t.id, t.name, me.id);
+      keepEvery('UPDATE api_usage SET member_id = ? WHERE member_id = ?', t.id, me.id);
+      keepEvery('UPDATE revenue SET member_id = ? WHERE member_id = ?', t.id, me.id);
+      // 先清掉舊成員的 google_sub（UNIQUE），再搬到名單成員；舊成員停用保留以供稽核
+      keepEvery("UPDATE members SET google_sub = NULL, email = NULL, active = 0, is_admin = 0, name = name || '（已併入 ' || ? || '）' WHERE id = ?", t.name, me.id);
+      keepEvery('UPDATE members SET google_sub = ?, email = ?, avatar = COALESCE(?, avatar), is_admin = MAX(is_admin, ?), plan_fee = CASE WHEN plan_fee = 0 THEN ? ELSE plan_fee END WHERE id = ?',
+        me.google_sub, me.email, me.avatar, me.is_admin, me.plan_fee, t.id);
+      evaluateMember(db, t.id, Number(ctx.getSetting('early_bird_days')) || 2);
+    });
+    req.session.memberId = t.id;
+    delete req.session.anonMemberId;
+    ctx.audit(req, 'google_relink', { from_member_id: me.id, to_member_id: t.id, name: t.name });
+    res.json({ ok: true, member_id: t.id, name: t.name });
   });
 
   app.post('/auth/logout', (req, res) => {

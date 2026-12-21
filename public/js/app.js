@@ -126,8 +126,8 @@
     if (myClaims.length) {
       html += `<div class="card"><h2>${icon('broom')}我的認領</h2>${myClaims.map(c => `<div class="arealist"><div class="it" data-area="${c.area.id}">
         <div class="icn ${c.status === 'done' ? 'done' : ''}">${icon(c.status === 'done' ? 'check' : c.area.icon)}</div>
-        <div class="grow"><b>${esc(c.area.name)}</b><div class="meta">${c.status === 'done' ? `已完成・+${c.points} 點` : `進度 ${c.progress}%・點一下回報`}</div></div>
-        <div class="bar ${c.status === 'done' ? 'd' : ''}"><i style="width:${c.progress}%"></i></div></div></div>`).join('')}</div>`;
+        <div class="grow"><b>${esc(c.area.name)}</b><div class="meta">${c.status === 'done' ? `已完成・+${c.points} 點` : `進度 ${c.progress}%・打掃完按「回報」`}</div></div>
+        ${c.status === 'done' ? `<div class="bar d"><i style="width:100%"></i></div>` : `<button class="btn acc sm" type="button">${icon('check', 'sm')}回報</button>`}</div></div>`).join('')}</div>`;
     }
     html += `<div class="card"><div class="spread"><h2>${icon('map')}打掃區域</h2>
       <div class="seg"><button data-mode="map" class="${S.mapMode === 'map' ? 'on' : ''}">${icon('map', 'sm')}簡圖</button><button data-mode="list" class="${S.mapMode === 'list' ? 'on' : ''}">${icon('list', 'sm')}清單</button></div></div>
@@ -196,74 +196,102 @@
   }
 
   // ---------- 區域面板 ----------
-  async function openArea(id) {
+  // forClaimId：管理者代為回報某位認領人
+  async function openArea(id, forClaimId) {
     const a = S.boot.areas.find(x => x.id === id); if (!a) return;
     const me = myId();
     const mine = a.claims.find(c => c.member_id === me);
+    const isAdmin = !!(S.me && S.me.isAdmin);
+    const target = mine || (isAdmin && forClaimId ? a.claims.find(c => c.id === forClaimId) : null);
+    const forOther = !!target && target !== mine;
     let msgs = [];
     try { msgs = await api('GET', `/api/messages?area_id=${a.id}`); } catch { /* 留言載入失敗不影響認領 */ }
-    const claimers = a.claims.length ? a.claims.map(c => `<div class="claimer">
+    // 別人的認領列：依身分提供「我是這位」／「這是我（改綁定）」／「代為回報」
+    const claimerActions = c => {
+      if (c.member_id === me) return '<span class="pill pri">我</span>';
+      const m = memberById(c.member_id); const unlinked = m && !m.linked;
+      const out = [];
+      if (!loggedIn() && unlinked) out.push(`<button class="btn sm" data-iam="${c.member_id}">我是${esc(c.member_name)}</button>`);
+      if (loggedIn() && unlinked) out.push(`<button class="btn sm line" data-relink="${c.member_id}">這是我</button>`);
+      if (isAdmin && c.status !== 'done') out.push(`<button class="btn sm ghost" data-for="${c.id}">代為回報</button>`);
+      return out.length ? `<div class="cacts">${out.join('')}</div>` : '';
+    };
+    const claimers = a.claims.length ? a.claims.map(c => `<div class="claimer ${target && c.id === target.id ? 'me' : ''}">
         ${icon(c.status === 'done' ? 'check' : 'user')}<div class="grow"><b>${esc(c.member_name)}</b>
         <div class="small muted">${c.status === 'done' ? `完成於 ${fmtTime(c.done_at)}・+${c.points} 點` : `進度 ${c.progress}%`}${c.note ? `・${esc(c.note)}` : ''}</div>
         ${c.photo ? `<img class="photo" src="${esc(c.photo)}" alt="打掃照片" loading="lazy">` : ''}
         ${c.cheer ? `<div class="cheer">${icon('shuriken', 'sm')}<span>${esc(c.cheer)}</span></div>` : ''}</div>
-        <div class="bar ${c.status === 'done' ? 'd' : ''}"><i style="width:${c.progress}%"></i></div></div>`).join('') : '<p class="muted small">還沒有人認領，搶頭香！</p>';
+        ${claimerActions(c)}<div class="bar ${c.status === 'done' ? 'd' : ''}"><i style="width:${c.progress}%"></i></div></div>`).join('') : '<p class="muted small">還沒有人認領，搶頭香！</p>';
 
     let action = '';
-    if (mine) {
-      action = `<h3>回報進度</h3>
-        <div class="steps" id="steps">${[0, 25, 50, 75, 100].map(v => `<button data-v="${v}" class="${mine.progress === v ? 'on' : ''} ${v === 100 ? 'full' : ''}">${v === 100 ? '完成' : v + '%'}</button>`).join('')}</div>
-        <label class="f">備註（選填）</label>
-        <div class="chips">${QUICK_NOTES.slice(0, 3).map(q => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-        <input type="text" id="note" maxlength="300" value="${esc(mine.note || '')}" placeholder="例如：垃圾已經集中放在儲藏室">
+    if (target) {
+      const done = target.status === 'done';
+      action = `<div class="reportbox ${done ? 'isdone' : ''}">
+        <h3 style="margin-top:0">${icon('check', 'sm')} ${forOther ? `代 ${esc(target.member_name)} 回報` : done ? '你已完成這一區' : '打掃完了嗎？'}</h3>
+        ${done ? `<p class="small muted" style="margin:0 0 8px">已拿到 +${target.points} 點。如果按錯，可以改回下面的進度。</p>` : ''}
         <label class="f">${icon('camera', 'sm')} 照片（選填，附照片 +2 點）</label>
         <input type="file" id="photo" accept="image/*">
-        <button class="btn block" style="margin-top:12px" id="report">${icon('check')}送出回報</button>
-        ${mine.status === 'done' && S.boot.ai_enabled && !mine.cheer ? `<button class="btn ghost block" style="margin-top:8px" id="cheer">${icon('sparkle')}召喚 AI 忍者給我鼓勵</button>` : ''}
-        ${mine.status !== 'done' ? `<button class="btn line block" style="margin-top:8px" id="release">放棄認領</button>` : ''}`;
+        <label class="f">備註（選填）</label>
+        <div class="chips">${QUICK_NOTES.slice(0, 3).map(q => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+        <input type="text" id="note" maxlength="300" value="${esc(target.note || '')}" placeholder="例如：垃圾已經集中放在儲藏室">
+        ${done ? '' : `<button class="btn acc block big" style="margin-top:12px" id="finish">${icon('check')}${forOther ? `${esc(target.member_name)} 已打掃完成` : '我打掃完了'}</button>`}
+        <div class="small muted" style="margin:12px 0 6px">${done ? '修改進度' : '還沒做完？回報目前進度'}</div>
+        <div class="steps" id="steps">${[0, 25, 50, 75, 100].map(v => `<button data-v="${v}" class="${target.progress === v ? 'on' : ''} ${v === 100 ? 'full' : ''}">${v === 100 ? '完成' : v + '%'}</button>`).join('')}</div>
+        <button class="btn line block" style="margin-top:8px" id="report">送出進度</button>
+        ${done && !forOther && S.boot.ai_enabled && !target.cheer ? `<button class="btn ghost block" style="margin-top:8px" id="cheer">${icon('sparkle')}召喚 AI 忍者給我鼓勵</button>` : ''}
+        ${!done ? `<button class="btn line block sm" style="margin-top:8px" id="release">${forOther ? `取消 ${esc(target.member_name)} 的認領` : '放棄認領'}</button>` : ''}
+      </div>`;
     } else {
       const full = a.claims.length >= a.capacity;
       const n = loggedIn() ? S.me.member.name : rememberedName();
-      action = `${asWhoHtml('認領')}<button class="btn ${full ? 'line' : 'acc'} block" id="claim">${icon('broom')}${full ? `已額滿，${n ? `${esc(n)} ` : '我'}也想加入協助` : n ? `${esc(n)} 認領這一區` : '我來認領這一區'}</button>`;
+      action = `${a.claims.length && !loggedIn() ? '<p class="small muted" style="margin:0 0 6px">要回報自己認領的區域？在上面的認領人旁按「我是…」。</p>' : ''}
+        ${asWhoHtml('認領')}<button class="btn ${full ? 'line' : 'acc'} block" id="claim">${icon('broom')}${full ? `已額滿，${n ? `${esc(n)} ` : '我'}也想加入協助` : n ? `${esc(n)} 認領這一區` : '我來認領這一區'}</button>`;
     }
     const areaMsgs = msgs.length ? msgs.slice(0, 5).map(msgHtml).join('') : '<p class="muted small">還沒有留言</p>';
     sheet(`<div class="head"><div class="icn" style="color:var(--pri)">${icon(a.icon, 'lg')}</div><h2>${esc(a.name)}</h2><button class="x" data-close>${icon('close')}</button></div>
       <div class="row wrap small"><span class="pill">${esc(a.floor === '全' ? '各樓層' : a.floor)}</span><span class="pill">建議 ${a.capacity} 人</span><span class="pill pri">${a.points} 點</span>${a.priority === 2 ? '<span class="pill warn">次要項目</span>' : '<span class="pill red">優先</span>'}${a.title3 ? `<span class="pill">累計 3 次得稱號「${esc(a.title3)}」</span>` : ''}</div>
-      <h3>工作內容</h3><div class="desc">${esc(a.description)}</div>
+      ${target ? action : ''}
       <h3>認領人</h3>${claimers}
-      ${action}
+      ${target ? '' : action}
+      <h3>工作內容</h3><div class="desc">${esc(a.description)}</div>
       <h3>${icon('chat', 'sm')} 這區的留言</h3>${areaMsgs}
       <div class="row" style="margin-top:6px"><input type="text" id="amsg" maxlength="500" placeholder="留言給大家，例如：我週六早上 10 點到"><button class="btn sm" id="amsgSend">送出</button></div>`,
     el => {
-      let progress = mine ? mine.progress : 0;
+      let progress = target ? target.progress : 0;
       const steps = el.querySelector('#steps');
       if (steps) steps.querySelectorAll('button').forEach(b => b.onclick = () => { progress = Number(b.dataset.v); steps.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
       el.querySelectorAll('[data-q]').forEach(c => c.onclick = () => { el.querySelector('#note').value = c.dataset.q; });
       bindSwitch(el, () => openArea(a.id));
+      el.querySelectorAll('[data-iam]').forEach(b => b.onclick = () => { rememberMember(Number(b.dataset.iam)); renderWho(); render(); openArea(a.id); });
+      el.querySelectorAll('[data-for]').forEach(b => b.onclick = () => openArea(a.id, Number(b.dataset.for)));
+      el.querySelectorAll('[data-relink]').forEach(b => b.onclick = () => relinkTo(Number(b.dataset.relink), () => openArea(a.id)));
       const claim = el.querySelector('#claim');
       if (claim) claim.onclick = () => doClaim(a);
-      const rep = el.querySelector('#report');
-      if (rep) rep.onclick = async () => {
+      const send = async (btn, value, label) => {
         const fd = new FormData();
-        fd.append('progress', String(progress)); fd.append('note', el.querySelector('#note').value);
-        if (!loggedIn()) fd.append('member_id', String(mine.member_id));
+        fd.append('progress', String(value)); fd.append('note', el.querySelector('#note').value);
+        if (!loggedIn() || forOther) fd.append('member_id', String(target.member_id));
         const f = el.querySelector('#photo').files[0]; if (f) fd.append('photo', f);
-        rep.disabled = true; rep.textContent = '送出中…';
+        btn.disabled = true; btn.textContent = '送出中…';
         try {
-          const r = await api('POST', `/api/claims/${mine.id}/report`, fd, true);
+          const r = await api('POST', `/api/claims/${target.id}/report`, fd, true);
           closeSheet(); await refresh();
-          if (r.points) celebrate(r); else toast('已更新進度');
-        } catch (e) { toast(e.message, true); rep.disabled = false; rep.textContent = '送出回報'; }
+          if (r.points) { if (forOther) toast(`已代 ${target.member_name} 回報完成，+${r.points} 點`); else celebrate(r); } else toast('已更新進度');
+        } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = label; }
       };
+      const fin = el.querySelector('#finish');
+      if (fin) fin.onclick = () => send(fin, 100, fin.textContent);
+      const rep = el.querySelector('#report');
+      if (rep) rep.onclick = () => send(rep, progress, '送出進度');
       const rel = el.querySelector('#release');
       if (rel) rel.onclick = async () => {
-        if (!confirm(`確定要放棄「${a.name}」嗎？`)) return;
-        try { await api('DELETE', `/api/claims/${mine.id}${loggedIn() ? '' : `?member_id=${mine.member_id}`}`); closeSheet(); toast('已放棄認領'); refresh(); } catch (e) { toast(e.message, true); }
+        if (!confirm(`確定要${forOther ? `取消 ${target.member_name} 的` : '放棄'}「${a.name}」嗎？`)) return;
+        try { await api('DELETE', `/api/claims/${target.id}${!loggedIn() || forOther ? `?member_id=${target.member_id}` : ''}`); closeSheet(); toast('已取消認領'); refresh(); } catch (e) { toast(e.message, true); }
       };
       const ch = el.querySelector('#cheer');
       if (ch) ch.onclick = async () => {
         ch.disabled = true; ch.textContent = 'AI 忍者趕來中…';
-        try { const r = await api('POST', `/api/claims/${mine.id}/cheer`, { member_id: mine.member_id }); ch.outerHTML = `<div class="cheer">${icon('shuriken', 'sm')}<span>${esc(r.cheer)}</span></div>`; refresh(); }
+        try { const r = await api('POST', `/api/claims/${target.id}/cheer`, { member_id: target.member_id }); ch.outerHTML = `<div class="cheer">${icon('shuriken', 'sm')}<span>${esc(r.cheer)}</span></div>`; refresh(); }
         catch (e) { toast(e.message, true); ch.disabled = false; ch.textContent = '召喚 AI 忍者給我鼓勵'; }
       };
       el.querySelector('#amsgSend').onclick = async () => {
@@ -272,6 +300,14 @@
         try { const r = await api('POST', '/api/messages', { body, area_id: a.id, member_id: mid }); toast('已留言'); showUnlocks(r.unlocked); openArea(a.id); } catch (e) { toast(e.message, true); }
       };
     });
+  }
+
+  const relinkable = () => S.boot.members.filter(m => !m.linked && (!loggedIn() || m.id !== S.me.member.id));
+  // 已登入者改綁定到名單上的名字（Google 名稱和名單不同時）
+  async function relinkTo(memberId, after) {
+    const m = memberById(memberId); if (!m) return;
+    if (!confirm(`把你的 Google 帳號改綁定到名單上的「${m.name}」？\n目前「${S.me.member.name}」的點數、認領與留言會一起併過去，之後都以「${m.name}」顯示。`)) return;
+    try { await api('POST', '/api/me/relink', { member_id: memberId }); toast(`已改為「${m.name}」`); await refresh(); after && after(); } catch (e) { toast(e.message, true); }
   }
 
   async function doClaim(a, force) {
@@ -418,6 +454,7 @@
         <div class="small muted">${esc(m.role_label)}${m.linked ? '・已綁定 Google' : ''}</div>${m.title ? `<span class="title-tag">${esc(m.title)}</span>` : ''}</div>
         <div style="text-align:right"><div class="points-big">${m.points}</div><div class="small muted">點</div></div></div>
       <div class="kpis" style="margin-top:10px"><div class="kpi"><b>${d.stats.total}</b><span>完成次數</span></div><div class="kpi"><b>${d.stats.distinct}</b><span>打掃過的區域</span></div><div class="kpi"><b>${d.stats.streak}</b><span>最長連續期數</span></div><div class="kpi"><b>${unlocked.length}/${d.milestones.length}</b><span>稱號</span></div></div>
+      ${isMe && loggedIn() && relinkable().length ? `<div class="aswho" style="margin-top:10px">${icon('user', 'sm')}<span class="grow">名單上的名字才是你？</span><select id="relinkSel"><option value="">選擇名字…</option>${relinkable().map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
       ${isMe && loggedIn() ? `<div class="row" style="margin-top:10px"><button class="btn line sm" id="logout">${icon('logout', 'sm')}登出</button>${S.me.isAdmin ? `<a class="btn ghost sm" href="/admin.html">${icon('gear', 'sm')}後台</a>` : ''}</div>` : ''}
       ${isMe && !loggedIn() ? `<div class="row" style="margin-top:10px">${S.boot.google_enabled ? `<a class="btn google sm" href="/auth/google">${icon('google', 'sm')}綁定 Google 登入</a>` : ''}<button class="btn line sm" id="switch">切換成員</button></div>` : ''}</div>
       <div class="card"><h2>${icon('star')}稱號收集冊</h2>${canEditTitle ? '<p class="small muted">點一下已解鎖的稱號，就會顯示在你的名字旁。</p>' : ''}
@@ -428,6 +465,7 @@
       ${isMe ? extrasCard() : ''}`);
     const lo = document.getElementById('logout');
     if (lo) lo.onclick = async () => { await api('POST', '/auth/logout'); rememberMember(null); location.hash = '#/'; refresh(); };
+    const rs = document.getElementById('relinkSel'); if (rs) rs.onchange = () => { if (rs.value) relinkTo(Number(rs.value), () => render()); rs.value = ''; };
     const sw = document.getElementById('switch'); if (sw) sw.onclick = () => openPicker('', () => render());
     document.querySelectorAll('.badge').forEach(b => b.onclick = async () => {
       if (b.dataset.ro) { toast(b.querySelector('.muted').textContent); return; }

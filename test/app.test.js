@@ -252,6 +252,51 @@ describe('打掃忍者 API', () => {
     } finally { await t2.close(); delete process.env.GOOGLE_CLIENT_ID; delete process.env.GOOGLE_CLIENT_SECRET; }
   });
 
+  test('Google 登入後系統另建的成員可改綁定到名單上的名字，並帶走認領；管理者可代為回報', async () => {
+    process.env.GOOGLE_CLIENT_ID = 'cid'; process.env.GOOGLE_CLIENT_SECRET = 'sec';
+    const t4 = await startApp({ fetch: async url => ({ ok: true, json: async () => (String(url).includes('token') ? { access_token: 'at' } : { sub: 'g-super2', email: 'super@example.com', email_verified: true, name: 'Super Lu' }) }) });
+    try {
+      const c = t4.client();
+      const s = await c.get('/auth/google', { raw: true });
+      c.setCookie(s.headers.getSetCookie()[0].split(';')[0]);
+      const st = new URL(s.headers.get('location')).searchParams.get('state');
+      await c.get(`/auth/google/callback?code=abc&state=${st}`, { raw: true });
+      const me0 = (await c.get('/api/me')).data;
+      assert.equal(me0.member.name, 'Super Lu');
+      const boot = (await c.get('/api/bootstrap')).data;
+      const [a1, a2, a3] = boot.areas;
+      const leader = findMember(boot, '測試組長');
+      // 名單上的「測試組長」用未登入方式認領 a1；登入帳號自己認領 a2，兩邊都認領 a3
+      const anon = t4.client();
+      const cl1 = await anon.post('/api/claims', { area_id: a1.id, member_id: leader.id });
+      assert.equal(cl1.status, 200);
+      assert.equal((await anon.post('/api/claims', { area_id: a3.id, member_id: leader.id })).status, 200);
+      assert.equal((await c.post('/api/claims', { area_id: a2.id })).status, 200);
+      assert.equal((await c.post('/api/claims', { area_id: a3.id, force: true })).status, 200);
+      // 管理者代為回報別人的認領
+      const fd = new FormData(); fd.append('progress', '100'); fd.append('member_id', String(leader.id));
+      const rep = await c.post(`/api/claims/${cl1.data.claim_id}/report`, undefined, { form: fd });
+      assert.equal(rep.status, 200, JSON.stringify(rep.data)); assert.ok(rep.data.points > 0);
+      // 一般未登入者不能改綁定；不能綁到已綁 Google 的成員
+      assert.equal((await anon.post('/api/me/relink', { member_id: leader.id })).status, 401);
+      const linked = t4.db.prepare("SELECT id FROM members WHERE name = '組員06'").get();
+      t4.db.prepare("UPDATE members SET google_sub = 'g-other' WHERE id = ?").run(linked.id);
+      assert.equal((await c.post('/api/me/relink', { member_id: linked.id })).status, 409);
+      // 改綁定
+      const r = await c.post('/api/me/relink', { member_id: leader.id });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      const me = (await c.get('/api/me')).data;
+      assert.equal(me.member.name, '測試組長'); assert.equal(me.isSuper, true); assert.equal(me.isAdmin, true); assert.equal(me.canAnnounce, true);
+      const mine = t4.db.prepare('SELECT area_id FROM claims WHERE member_id = ? ORDER BY area_id').all(leader.id).map(x => x.area_id);
+      assert.deepEqual(mine, [a1.id, a2.id, a3.id].sort((x, y) => x - y));
+      const old = t4.db.prepare('SELECT * FROM members WHERE id = ?').get(me0.member.id);
+      assert.equal(old.active, 0); assert.equal(old.google_sub, null);
+      assert.ok(!(await c.get('/api/bootstrap')).data.members.some(m => m.id === me0.member.id));
+      // 改綁定後名字被 Google 帳號保護
+      assert.equal((await anon.post('/api/claims', { area_id: boot.areas[4].id, member_id: leader.id })).status, 403);
+    } finally { await t4.close(); delete process.env.GOOGLE_CLIENT_ID; delete process.env.GOOGLE_CLIENT_SECRET; }
+  });
+
   test('Google 新帳號綁定到既有成員', async () => {
     process.env.GOOGLE_CLIENT_ID = 'cid'; process.env.GOOGLE_CLIENT_SECRET = 'sec';
     const t3 = await startApp({ fetch: async url => ({ ok: true, json: async () => (String(url).includes('token') ? { access_token: 'at' } : { sub: 'g-new', email: 'someone@gmail.com', email_verified: true, name: 'Someone' }) }) });
